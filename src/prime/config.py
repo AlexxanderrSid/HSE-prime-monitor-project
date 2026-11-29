@@ -12,13 +12,18 @@ from dotenv import find_dotenv, load_dotenv
 from sqlalchemy import Engine, create_engine
 
 
+def load_environment() -> None:
+    """Прочитать настройки из ближайшего .env."""
+    load_dotenv(find_dotenv(usecwd=True))
+
+
 def get_engine() -> Engine:
     """Вернуть движок SQLAlchemy к базе ПРАЙМ.
 
     Файл .env ищется вверх по дереву от текущей папки, поэтому функция
     работает и из корня проекта, и из notebooks/.
     """
-    load_dotenv(find_dotenv(usecwd=True))
+    load_environment()
 
     dsn = os.environ.get("PRIME_DSN")
     if not dsn:
@@ -28,4 +33,4 @@ def get_engine() -> Engine:
             "которую выдал бот курса по команде /db."
         )
 
-    return create_engine(dsn)
+    return create_engine(dsn, hide_parameters=True)

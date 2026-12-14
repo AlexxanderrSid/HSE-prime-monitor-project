@@ -277,6 +277,7 @@ def test_quality_not_evaluated():
     assert result.status == "unavailable"
 
 
+
 def test_regular_invalid_intervals():
     checks = [
         CheckResult(
@@ -285,7 +286,15 @@ def test_regular_invalid_intervals():
         ),
         CheckResult(
             DAY, "service_usage",
+            "completeness", "pass", 15000
+        ),
+        CheckResult(
+            DAY, "service_usage",
             "early_end", "pass", 23
+        ),
+        CheckResult(
+            DAY, "service_usage",
+            "historical_volume", "pass", 15000
         ),
         CheckResult(
             DAY, "service_usage",
@@ -335,3 +344,136 @@ def test_pending_excludes_future(tmp_path):
     assert pending_notifications(
         path, DAY - timedelta(days=1)
     ) == []
+
+
+def make_payment_checks(
+    completeness="pass",
+    volume="pass",
+    early_end="pass",
+):
+    """Сформировать результаты проверок платежей."""
+
+    return [
+        CheckResult(
+            DAY, "payments",
+            "missing_day", "pass", 100
+        ),
+        CheckResult(
+            DAY, "payments",
+            "early_end", early_end, 23
+        ),
+        CheckResult(
+            DAY, "payments",
+            "historical_volume", volume, 200
+        ),
+        CheckResult(
+            DAY, "payments",
+            "completeness", completeness, 100
+        ),
+        CheckResult(
+            DAY, "payments",
+            "invalid_amounts", "pass", 0
+        ),
+        CheckResult(
+            DAY, "payments",
+            "invalid_statuses", "pass", 0
+        ),
+        CheckResult(
+            DAY, "payments",
+            "orphan_payments", "pass", 0
+        ),
+    ]
+
+
+def get_quality_observation(checks, key=KEY):
+    """Получить наблюдение по выбранному источнику."""
+
+    results = quality_observations(
+        checks, DAY + timedelta(days=1)
+    )
+
+    return next(
+        item for item in results
+        if item.key == key
+    )
+
+
+def test_quality_completeness_pass():
+    checks = make_payment_checks()
+
+    result = get_quality_observation(checks)
+
+    assert result.status == "normal"
+
+
+def test_quality_completeness_fail():
+    checks = make_payment_checks(
+        completeness="fail",
+        volume="fail",
+    )
+
+    result = get_quality_observation(checks)
+
+    assert result.status == "anomaly"
+    assert "Нарушение полноты данных" in result.message
+
+
+@pytest.mark.parametrize(
+    "diagnostics",
+    [
+        {"volume": "fail"},
+        {"early_end": "fail"},
+    ],
+)
+def test_diagnostic_failure_not_anomaly(diagnostics):
+    """Один диагностический признак не открывает инцидент."""
+
+    checks = make_payment_checks(
+        completeness="not_evaluated",
+        **diagnostics,
+    )
+
+    result = get_quality_observation(checks)
+
+    assert result.status == "unavailable"
+
+
+def test_subscription_availability_unknown():
+    checks = [
+        CheckResult(
+            DAY, "subscription_events",
+            "event_availability",
+            "not_evaluated", None
+        ),
+    ]
+
+    result = get_quality_observation(
+        checks, "quality:subscription_events"
+    )
+
+    assert result.status == "unavailable"
+
+
+def test_subscription_availability_zero():
+    checks = [
+        CheckResult(
+            DAY, "subscription_events",
+            "event_availability", "pass", 0
+        ),
+    ]
+
+    result = get_quality_observation(
+        checks, "quality:subscription_events"
+    )
+
+    assert result.status == "normal"
+
+
+def test_missing_subscription_availability():
+    """Отсутствие проверки не означает норму."""
+
+    result = get_quality_observation(
+        [], "quality:subscription_events"
+    )
+
+    assert result.status == "unavailable"

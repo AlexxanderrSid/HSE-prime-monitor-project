@@ -56,17 +56,26 @@ def daily_metrics(days: list, data: dict, checks: list) -> pd.DataFrame:
         for row in data["active_subscriptions"]
     }
 
-    bad_payment_days = {
-        check.day for check in checks
-        if check.source == "payments" and check.status != "pass"
-    }
-
     required_checks = {
         "missing_day",
-        "early_end",
+        "completeness",
         "invalid_amounts",
         "invalid_statuses",
         "orphan_payments",
+    }
+
+    bad_payment_days = {
+        check.day for check in checks
+        if check.source == "payments"
+        and check.check in required_checks
+        and check.status != "pass"
+    }
+
+    available_event_days = {
+        check.day for check in checks
+        if check.source == "subscription_events"
+        and check.check == "event_availability"
+        and check.status == "pass"
     }
 
     rows = []
@@ -103,13 +112,13 @@ def daily_metrics(days: list, data: dict, checks: list) -> pd.DataFrame:
                 "failed_payment_rate": None,
             }
 
-        if day in active:
-            subs = subscription_metrics(events, active[day])
+        if day in available_event_days and events:
+            subs = subscription_metrics(events, active.get(day))
         else:
             subs = {
                 "new_subscriptions": None,
                 "cancellations": None,
-                "active_subscriptions": None,
+                "active_subscriptions": active.get(day),
             }
 
         revenue_kopecks.append(

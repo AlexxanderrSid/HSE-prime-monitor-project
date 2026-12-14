@@ -34,6 +34,9 @@ CHECK_NAMES = {
     "invalid_amounts": "Некорректные суммы",
     "invalid_statuses": "Некорректные статусы",
     "orphan_payments": "Нарушение связности платежей",
+    "completeness": "Нарушение полноты данных",
+    "historical_volume": "Отклонение от исторического объёма",
+    "event_availability": "Доступность событий подписок",
 }
 
 
@@ -117,6 +120,7 @@ def business_observations(
     ]
 
 
+
 def quality_observations(
     checks: list[CheckResult],
     report_date: date,
@@ -126,6 +130,7 @@ def quality_observations(
     target = report_date - timedelta(days=1)
 
     sources = set(EXPECTED_FLOWS)
+    sources.add("subscription_events")
 
     sources.update(
         item.source
@@ -142,7 +147,11 @@ def quality_observations(
             for item in checks
             if item.day == target
             and item.source == source
-            and item.check != "invalid_intervals"
+            and item.check not in {
+                "early_end",
+                "historical_volume",
+                "invalid_intervals",
+            }
         ]
 
         failures = [
@@ -157,8 +166,11 @@ def quality_observations(
 
         if source in EXPECTED_FLOWS:
             required.update(
-                ("missing_day", "early_end")
+                ("missing_day", "completeness")
             )
+
+        if source == "subscription_events":
+            required.add("event_availability")
 
         if source == "payments":
             required.update((
@@ -216,7 +228,8 @@ def quality_observations(
 
             status = "normal"
             message = (
-                f"Проверки источника {name} пройдены."
+                f"Контролируемые проверки источника "
+                f"{name} пройдены."
             )
 
         observations.append(

@@ -13,6 +13,27 @@ from prime.metrics import (
     compare_periods,
 )
 
+from prime.checks import CheckResult
+
+
+def add_volume_history(data, day, row_count=100):
+    """Добавить четыре предыдущих аналогичных дня недели."""
+
+    for source in ("payments", "transactions", "service_usage"):
+        existing_days = {
+            row["day"] for row in data[source]
+        }
+
+        for offset in (7, 14, 21, 28):
+            history_day = day - timedelta(days=offset)
+
+            if history_day not in existing_days:
+                data[source].append({
+                    "day": history_day,
+                    "row_count": row_count,
+                    "last_hour": 23,
+                })
+
 
 def test_daily_metrics():
     """Проверить обычный день и дни с нарушениями качества."""
@@ -70,6 +91,18 @@ def test_daily_metrics():
         "transactions": [],
         "service_usage": [],
     }
+
+    for source in ("transactions", "service_usage"):
+        data[source].append({
+            "day": day1,
+            "row_count": 100,
+            "last_hour": 23,
+            "invalid_intervals": 0,
+        })
+
+    add_volume_history(data, day1)
+    add_volume_history(data, day2)
+    add_volume_history(data, day3)
 
     checks = run_checks(days, data, min_last_hour=22)
 
@@ -396,6 +429,16 @@ def test_missing_quality_check():
         "service_usage": [],
     }
 
+    for source in ("transactions", "service_usage"):
+        data[source].append({
+            "day": day,
+            "row_count": 100,
+            "last_hour": 23,
+            "invalid_intervals": 0,
+        })
+
+    add_volume_history(data, day)
+
     checks = run_checks([day], data, min_last_hour=22)
 
     # Сначала проверяем полный набор проверок
@@ -424,6 +467,231 @@ def test_missing_quality_check():
 
     print("\nOK: отсутствие проверки качества обнаружено")
 
+
+
+def make_quality_test_data(day):
+    """Подготовить данные обычного дня с историей."""
+
+    data = {
+        "payments": [{
+            "day": day,
+            "row_count": 100,
+            "successful_payments": 100,
+            "failed_payments": 0,
+            "revenue_kopecks": 3000000,
+            "last_hour": 23,
+            "invalid_amounts": 0,
+            "invalid_statuses": 0,
+            "orphan_payments": 0,
+        }],
+        "transactions": [{
+            "day": day,
+            "row_count": 100,
+            "last_hour": 23,
+        }],
+        "service_usage": [{
+            "day": day,
+            "row_count": 100,
+            "last_hour": 23,
+            "invalid_intervals": 0,
+        }],
+        "subscription_events": [],
+        "active_subscriptions": [{
+            "day": day,
+            "active_subscriptions": 15000,
+        }],
+    }
+
+    add_volume_history(data, day)
+
+    return data
+
+
+def test_incomplete_payment_volume():
+    """Проверить неполный день, аналогичный 30 августа."""
+
+    day = date(2026, 8, 30)
+    data = make_quality_test_data(day)
+
+    data["payments"][0]["row_count"] = 50
+    data["payments"][0]["successful_payments"] = 50
+    data["payments"][0]["revenue_kopecks"] = 1500000
+
+    # Платежи есть до 23 часов,
+    # но другие потоки отсутствуют.
+    for source in ("transactions", "service_usage"):
+        data[source] = [
+            row for row in data[source]
+            if row["day"] != day
+        ]
+
+    checks = run_checks([day], data, min_last_hour=22)
+
+    coverage = next(
+        check for check in checks
+        if check.day == day
+        and check.source == "payments"
+        and check.check == "completeness"
+    )
+
+    assert coverage.status == "fail"
+
+    result = daily_metrics([day], data, checks)
+
+    assert not result.loc[0, "payment_quality_ok"]
+    assert pd.isna(result.loc[0, "revenue"])
+    assert pd.isna(result.loc[0, "successful_payments"])
+    assert pd.isna(result.loc[0, "average_payment"])
+
+
+def test_unconfirmed_payment_completeness():
+    """Одного признака неполноты недостаточно."""
+
+    day = date(2026, 8, 30)
+    data = make_quality_test_data(day)
+
+    # Объём платежей снизился, но остальные
+    # источники присутствуют.
+    data["payments"][0]["row_count"] = 50
+    data["payments"][0]["successful_payments"] = 50
+    data["payments"][0]["revenue_kopecks"] = 1500000
+
+    checks = run_checks([day], data, min_last_hour=22)
+
+    coverage = next(
+        check for check in checks
+        if check.day == day
+        and check.source == "payments"
+        and check.check == "completeness"
+    )
+
+    assert coverage.status == "not_evaluated"
+
+    result = daily_metrics([day], data, checks)
+
+    assert not result.loc[0, "payment_quality_ok"]
+    assert pd.isna(result.loc[0, "revenue"])
+
+
+def test_confirmed_zero_subscription_events():
+    """Подтверждённое отсутствие событий означает ноль."""
+
+    day = date(2026, 8, 29)
+    data = make_quality_test_data(day)
+
+    checks = run_checks([day], data, min_last_hour=22)
+
+    availability = next(
+        check for check in checks
+        if check.source == "subscription_events"
+        and check.check == "event_availability"
+    )
+
+    assert availability.status == "pass"
+    assert availability.observed == 0
+
+    # Имитируем сохранение подтверждённого
+    # нуля модулем prepare.py.
+    data["subscription_events"].append({
+        "day": day,
+        "new_subscriptions": 0,
+        "cancellations": 0,
+    })
+
+    result = daily_metrics([day], data, checks)
+
+    assert result.loc[0, "new_subscriptions"] == 0
+    assert result.loc[0, "cancellations"] == 0
+    assert result.loc[0, "active_subscriptions"] == 15000
+
+
+def test_unknown_subscription_events():
+    """Неизвестные события нельзя заменять нулями."""
+
+    day = date(2026, 8, 30)
+    data = make_quality_test_data(day)
+
+    for source in ("transactions", "service_usage"):
+        data[source] = [
+            row for row in data[source]
+            if row["day"] != day
+        ]
+
+    checks = run_checks([day], data, min_last_hour=22)
+
+    availability = next(
+        check for check in checks
+        if check.source == "subscription_events"
+        and check.check == "event_availability"
+    )
+
+    assert availability.status == "not_evaluated"
+
+    result = daily_metrics([day], data, checks)
+
+    assert pd.isna(result.loc[0, "new_subscriptions"])
+    assert pd.isna(result.loc[0, "cancellations"])
+
+    # Снимок активных подписок сохраняется отдельно.
+    assert result.loc[0, "active_subscriptions"] == 15000
+
+
+def test_legacy_quality_results():
+    """Старая история требует повторной подготовки."""
+
+    day = date(2026, 8, 30)
+    data = make_quality_test_data(day)
+
+    checks = run_checks([day], data, min_last_hour=22)
+
+    checks = [
+        check for check in checks
+        if check.check not in {
+            "completeness",
+            "event_availability",
+        }
+    ]
+
+    result = daily_metrics([day], data, checks)
+
+    assert not result.loc[0, "payment_quality_ok"]
+    assert pd.isna(result.loc[0, "revenue"])
+    assert pd.isna(result.loc[0, "new_subscriptions"])
+    assert pd.isna(result.loc[0, "cancellations"])
+
+
+def test_unknown_subscription_week():
+    """Неизвестный день делает недельную сумму неизвестной."""
+
+    start = date(2026, 8, 24)
+    end = start + timedelta(days=6)
+
+    rows = []
+
+    for i in range(7):
+        rows.append({
+            "day": start + timedelta(days=i),
+            "revenue_kopecks": 3000000,
+            "successful_payments": 100,
+            "failed_payments": 0,
+            "total_payments": 100,
+            "payment_quality_ok": True,
+            "new_subscriptions": 100 if i != 6 else None,
+            "cancellations": 20 if i != 6 else None,
+            "active_subscriptions": 15000,
+        })
+
+    daily = pd.DataFrame(rows)
+
+    result = weekly_metrics(daily, start, end)
+
+    assert result["new_subscriptions"] is None
+    assert result["cancellations"] is None
+
+    # Достоверные платежные показатели
+    # остаются доступными.
+    assert result["revenue"] == 210000
+    assert result["payment_quality_ok"]
 
 if __name__ == "__main__":
     test_daily_metrics()

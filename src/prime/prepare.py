@@ -6,7 +6,7 @@ import os
 from datetime import date, timedelta
 from pathlib import Path
 
-from prime.checks import run_checks
+from prime.checks import HISTORY_DAYS, run_checks
 from prime.config import get_engine, load_environment
 from prime.data import FIRST_DATA_DAY, date_range, load_data
 from prime.external import load_exchange_rates
@@ -51,14 +51,26 @@ def main() -> int:
         log.info("Начало подготовки данных за %s — %s UTC", start, end)
         engine = get_engine()
         try:
-            data = load_data(engine, os.getenv("PRIME_SCHEMA", "prime"), start, end)
+            data = load_data(
+                engine, os.getenv("PRIME_SCHEMA", "prime"), start, end, history_days=HISTORY_DAYS
+            )
         finally:
             engine.dispose()
-        log.info("Дневных строк по источникам: %s",
-                 {source: len(rows) for source, rows in data.items()})
         stage = "проверки качества"
         checks = run_checks(days, data, min_last_hour)
+        data = {
+            source: [row for row in rows if row["day"] >= start] for source, rows in data.items()
+        }
+        log.info("Дневных строк периода по источникам: %s",
+                 {source: len(rows) for source, rows in data.items()})
         for item in checks:
+            if item.check == "event_availability":
+                if item.observed == 0:
+                    data["subscription_events"].append({
+                        "day": item.day, "new_subscriptions": 0, "cancellations": 0,
+                    })
+                elif item.observed is None:
+                    log.warning("%s: наличие данных о событиях подписок не подтверждено", item.day)
             if item.status == "fail":
                 log.warning("%s %s %s: наблюдаемое значение %s",
                             item.day, item.source, item.check, item.observed)

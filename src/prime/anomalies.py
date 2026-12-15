@@ -1,6 +1,6 @@
 """Обнаружение аномалий бизнес-метрик."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 import logging
 import math
@@ -226,15 +226,106 @@ def evaluate_rule(
     )
 
 
+
+def cancellation_channel_details(
+    daily: pd.DataFrame,
+    subscription_events: list[dict],
+    target: date,
+    config: AnomalyConfig,
+) -> str:
+    """Определяет канал с наибольшим приростом отмен."""
+
+    start = target - timedelta(days=config.history_days)
+
+    valid_days = daily[
+        (daily["day"] >= start)
+        & (daily["day"] <= target)
+        & daily["cancellations"].notna()
+    ].set_index("day")["cancellations"]
+
+    history_days = valid_days.index[
+        valid_days.index < target
+    ]
+
+    if (
+        target not in valid_days.index
+        or len(history_days) < config.min_history_days
+        or valid_days.index.has_duplicates
+        or not subscription_events
+    ):
+        return ""
+
+    events = pd.DataFrame(subscription_events)
+
+    events = events[
+        events["day"].isin(valid_days.index)
+    ].copy()
+
+    if events.empty:
+        return ""
+
+    # Не исключаем клиентов без канала привлечения.
+    events["channel"] = (
+        events["channel"]
+        .fillna("без канала")
+        .replace("", "без канала")
+    )
+
+    # Строки — дни, столбцы — каналы привлечения.
+    by_channel = events.pivot_table(
+        index="day",
+        columns="channel",
+        values="cancellations",
+        aggfunc="sum",
+        fill_value=0,
+    )
+
+    # Отсутствие событий в подтверждённый день означает 0.
+    by_channel = by_channel.reindex(
+        valid_days.index,
+        fill_value=0,
+    ).fillna(0)
+
+    # Сверяем суммы по каналам с общей метрикой.
+    if not by_channel.sum(axis=1).eq(valid_days).all():
+        return ""
+
+    current = by_channel.loc[target]
+
+    expected = by_channel.loc[history_days].median()
+
+    change = current - expected
+
+    channel = change.idxmax()
+
+    if change[channel] <= 0 or current.sum() <= 0:
+        return ""
+
+    actual = int(current[channel])
+    baseline = float(expected[channel])
+    increase = float(change[channel])
+    share = actual / current.sum() * 100
+
+    return (
+        f"Канал с наибольшим приростом отмен: {channel}.\n"
+        f"Количество отмен: {actual}.\n"
+        f"Историческая медиана: {baseline:.1f}.\n"
+        f"Прирост отмен: {increase:+.1f}.\n"
+        f"Доля в общем числе отмен: {share:.1f}%."
+    )
+
+
 def detect_anomalies(
     daily: pd.DataFrame,
     report_date: date,
     config: AnomalyConfig | None = None,
+    *,
+    subscription_events: list[dict] | None = None,
 ) -> list[AnomalyResult]:
     """Проверяет бизнес-метрики за день D-1."""
 
     if config is None:
-       config = load_anomaly_config()
+        config = load_anomaly_config()
 
     target = report_date - timedelta(days=1)
 
@@ -243,7 +334,32 @@ def detect_anomalies(
         for rule in get_rules(config)
     ]
 
-    for result in results:
+    for i, result in enumerate(results):
+
+        if (
+            result.rule == "cancellations_spike"
+            and result.status == "anomaly"
+            and subscription_events is not None
+        ):
+
+            details = cancellation_channel_details(
+                daily,
+                subscription_events,
+                target,
+                config,
+            )
+
+            if details:
+                result = replace(
+                    result,
+                    recommendation=(
+                        result.recommendation
+                        + "\n"
+                        + details
+                    ),
+                )
+                results[i] = result
+
         logger.info(
             "Аномалии: день=%s правило=%s статус=%s "
             "значение=%s медиана=%s причина=%s",
@@ -256,7 +372,6 @@ def detect_anomalies(
         )
 
     return results
-
 
 
 def load_anomaly_config() -> AnomalyConfig:

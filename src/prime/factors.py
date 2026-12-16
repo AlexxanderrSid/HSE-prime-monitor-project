@@ -5,7 +5,6 @@ from datetime import date, timedelta
 from math import isclose
 
 import pandas as pd
-import matplotlib.pyplot as plt
 
 from prime.metrics import weekly_metrics
 
@@ -152,6 +151,9 @@ def plot_waterfall(result: dict):
         "#2e8b57" if price >= 0 else "#c0504d",
         "#64748b",
     ]
+
+    # При обычном запуске на сервере каскад рисуется в HTML.
+    import matplotlib.pyplot as plt
 
     fig, ax = plt.subplots(figsize=(10, 5))
 

@@ -1,10 +1,13 @@
 """Дневные агрегаты учебной PostgreSQL. День определяется в UTC."""
 
+from __future__ import annotations
+
 import re
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Engine, text
+if TYPE_CHECKING:
+    from sqlalchemy import Engine
 
 FIRST_DATA_DAY = date(2025, 1, 6)
 LAST_DATA_DAY = date(2026, 8, 30)
@@ -131,6 +134,8 @@ def load_data(
     engine: Engine, schema: str, start: date, end: date, *, history_days: int = 0
 ) -> dict[str, list[dict[str, Any]]]:
     """Извлечь агрегаты и, по запросу, дневные объёмы до начала периода."""
+    from sqlalchemy import text
+
     days = date_range(start, end)
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", schema):
         raise ValueError("Недопустимое имя схемы PostgreSQL")

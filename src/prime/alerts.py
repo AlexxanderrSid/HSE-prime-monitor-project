@@ -69,36 +69,20 @@ def format_business_message(result: AnomalyResult) -> str:
         result.rule, result.rule
     )
 
-    unit = (
-        " руб."
-        if result.metric in ("revenue", "average_payment")
-        else ""
-    )
+    def number(value: float) -> str:
+        if result.metric == "cancellations":
+            return f"{value:,.1f}".rstrip("0").rstrip(".").replace(",", " ").replace(".", ",")
+        return f"{value:,.2f} ₽".replace(",", " ").replace(".", ",")
 
-    lines = [
-        f"Бизнес-аномалия: {name}",
-        f"Дата данных: {result.day:%d.%m.%Y}",
-    ]
-
+    lines = [f"{name} · {result.day:%d.%m.%Y}"]
     if result.actual is not None:
-        lines.append(
-            f"Фактическое значение: {result.actual:,.2f}{unit}"
-        )
-
+        lines.append(f"За день — {number(result.actual)}")
     if result.median is not None:
-        lines.append(
-            f"Историческая медиана: {result.median:,.2f}{unit}"
-        )
-
+        lines.append(f"Медиана за предыдущие дни — {number(result.median)}")
     if result.change_pct is not None:
-        lines.append(
-            f"Отклонение: {result.change_pct:+.2f}%"
-        )
-
+        lines.append(f"Отклонение от медианы {result.change_pct:+.2f}%")
     if result.recommendation:
-        lines.append(
-            f"Что проверить: {result.recommendation}"
-        )
+        lines.extend(["", result.recommendation])
 
     return "\n".join(lines)
 
@@ -277,6 +261,17 @@ def initialize_alert_storage(
     """)
 
 
+def incident_event(status: str, day: str, active_start: str | None) -> tuple[str, str | None]:
+    """Шаг для последовательной обработки и пересборки истории по датам."""
+    if status == "anomaly":
+        return ("ongoing", active_start) if active_start else ("opened", day)
+    if status == "normal":
+        return ("resolved" if active_start else "normal"), None
+    if status == "unavailable":
+        return "unavailable", active_start
+    raise ValueError("Неизвестный статус наблюдения")
+
+
 def process_alerts(
     path: Path,
     observations: list[AlertObservation],
@@ -357,52 +352,15 @@ def process_alerts(
                 previous[1] if previous else None
             )
 
-            incident_start = active_start
-
-            if item.status == "anomaly":
-
-                if active_start is None:
-
-                    event = "opened"
-                    incident_start = day
-
-                    opened.append(item.key)
-
-                    if enqueue:
-                        conn.execute("""
-                            INSERT OR IGNORE INTO
-                                alert_notifications (
-                                    day,
-                                    alert_key,
-                                    category,
-                                    incident_start,
-                                    message
-                                )
-                            VALUES (?, ?, ?, ?, ?)
-                        """, (
-                            day,
-                            item.key,
-                            item.category,
-                            incident_start,
-                            item.message,
-                        ))
-
-                else:
-                    event = "ongoing"
-
-            elif item.status == "normal":
-
-                event = (
-                    "resolved"
-                    if active_start is not None
-                    else "normal"
-                )
-
-                incident_start = None
-
-            else:
-
-                event = "unavailable"
+            event, incident_start = incident_event(item.status, day, active_start)
+            if event == "opened":
+                opened.append(item.key)
+                if enqueue:
+                    conn.execute("""
+                        INSERT OR IGNORE INTO alert_notifications
+                            (day, alert_key, category, incident_start, message)
+                        VALUES (?, ?, ?, ?, ?)
+                    """, (day, item.key, item.category, incident_start, item.message))
 
             conn.execute("""
                 INSERT INTO alert_history (

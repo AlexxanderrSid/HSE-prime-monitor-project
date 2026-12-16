@@ -1,0 +1,29 @@
+[Unit]
+Description=PRIME private Telegram joke command
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=primehse
+Group=primehse
+WorkingDirectory=/opt/prime-hse/home/prime-monitor
+Environment=HOME=/opt/prime-hse/home
+ExecStart=/opt/prime-hse/home/prime-monitor/.venv/bin/python -I -B -u /opt/prime-hse/prime-joke.py
+StateDirectory=prime-joke
+StateDirectoryMode=0700
+TimeoutStartSec=90
+Restart=on-failure
+RestartSec=20
+MemoryHigh=32M
+MemoryMax=48M
+Nice=15
+OOMScoreAdjust=600
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

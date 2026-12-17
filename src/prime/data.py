@@ -1,14 +1,31 @@
 """Дневные агрегаты учебной PostgreSQL. День определяется в UTC."""
 
+from __future__ import annotations
+
 import re
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Engine, text
+if TYPE_CHECKING:
+    from sqlalchemy import Engine
 
 FIRST_DATA_DAY = date(2025, 1, 6)
 LAST_DATA_DAY = date(2026, 8, 30)
 MAX_BATCH_DAYS = 31
+
+# Исторические строки нужны только для оценки объёма и времени последнего события.
+VOLUME_SOURCES = {
+    "payments": ("payments", "paid_at"),
+    "transactions": ("transactions", "occurred_at"),
+    "service_usage": ("service_usage", "started_at"),
+}
+VOLUME_QUERY = """
+    SELECT ({timestamp} AT TIME ZONE 'UTC')::date AS day, count(*) AS row_count,
+           extract(hour FROM max({timestamp}) AT TIME ZONE 'UTC')::int AS last_hour
+    FROM {schema}.{table}
+    WHERE {timestamp} >= :history_start AND {timestamp} < :start
+    GROUP BY 1
+"""
 
 # Имена таблиц и полей заданы кодом. Имя схемы отдельно проверяется
 # и экранируется, а границы периода передаются параметрами.
@@ -114,9 +131,11 @@ def date_range(start: date, end: date) -> list[date]:
 
 
 def load_data(
-    engine: Engine, schema: str, start: date, end: date
+    engine: Engine, schema: str, start: date, end: date, *, history_days: int = 0
 ) -> dict[str, list[dict[str, Any]]]:
-    """Извлечь дневные агрегаты из одного согласованного снимка БД."""
+    """Извлечь агрегаты и, по запросу, дневные объёмы до начала периода."""
+    from sqlalchemy import text
+
     days = date_range(start, end)
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,62}", schema):
         raise ValueError("Недопустимое имя схемы PostgreSQL")
@@ -125,12 +144,24 @@ def load_data(
         "stop": datetime.combine(end + timedelta(days=1), time.min, UTC),
         "day_count": len(days),
     }
+    history_start = start - timedelta(days=min(history_days, (start - FIRST_DATA_DAY).days))
+    quoted_schema = f'"{schema}"'
     with engine.connect().execution_options(isolation_level="REPEATABLE READ") as conn:
         with conn.begin():
             conn.exec_driver_sql("SET TRANSACTION READ ONLY")
-            return {
+            data = {
                 name: [dict(row) for row in conn.execute(
-                    text(query.format(schema=f'"{schema}"')), params
+                    text(query.format(schema=quoted_schema)), params
                 ).mappings()]
                 for name, query in FLOW_QUERIES.items()
             }
+            if history_start < start:
+                history_params = {
+                    "history_start": datetime.combine(history_start, time.min, UTC),
+                    "start": params["start"],
+                }
+                for source, (table, timestamp) in VOLUME_SOURCES.items():
+                    query = VOLUME_QUERY.format(schema=quoted_schema, table=table, timestamp=timestamp)
+                    rows = conn.execute(text(query), history_params).mappings()
+                    data[source].extend(dict(row) for row in rows)
+            return data

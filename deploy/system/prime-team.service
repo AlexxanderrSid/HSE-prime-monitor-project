@@ -1,0 +1,31 @@
+[Unit]
+Description=PRIME private Telegram team commands
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=primehse
+Group=primehse
+WorkingDirectory=/opt/prime-hse/home/prime-monitor
+Environment=HOME=/opt/prime-hse/home PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/prime-hse/team/src PRIME_TEAM_DB=data/team/members.sqlite3 PRIME_SOURCE_CACHE=/opt/prime-hse/team/sources.json
+ExecStart=/opt/prime-hse/home/prime-monitor/.venv/bin/python -B -u -m prime.bot
+StateDirectory=prime-joke
+StateDirectoryMode=0700
+TimeoutStartSec=90
+Restart=on-failure
+RestartSec=20
+MemoryHigh=36M
+MemoryMax=52M
+Nice=15
+OOMScoreAdjust=600
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/prime-hse/home/prime-monitor/data/team
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

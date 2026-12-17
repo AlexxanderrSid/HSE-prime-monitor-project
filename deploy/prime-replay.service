@@ -1,0 +1,16 @@
+[Unit]
+Description=PRIME daily report
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/prime-monitor
+ExecStart=%h/.local/bin/uv run --locked --no-dev prime replay
+Environment=MPLBACKEND=Agg OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
+Environment=UV_OFFLINE=1
+Nice=10
+CPUQuota=50%
+MemoryHigh=320M
+MemoryMax=384M
+NoNewPrivileges=yes
+UMask=0077
+TimeoutStartSec=30min

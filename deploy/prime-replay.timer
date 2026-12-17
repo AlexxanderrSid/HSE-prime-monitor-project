@@ -1,0 +1,10 @@
+[Unit]
+Description=PRIME at 09:00 Moscow time
+
+[Timer]
+OnCalendar=*-*-* 06:00:00 UTC
+Persistent=true
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

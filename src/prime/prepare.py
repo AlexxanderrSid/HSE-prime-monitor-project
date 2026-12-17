@@ -6,13 +6,49 @@ import os
 from datetime import date, timedelta
 from pathlib import Path
 
-from prime.checks import run_checks
+from prime.checks import HISTORY_DAYS, run_checks
 from prime.config import get_engine, load_environment
 from prime.data import FIRST_DATA_DAY, date_range, load_data
 from prime.external import load_exchange_rates
 from prime.storage import save_batch
 
 log = logging.getLogger(__name__)
+
+
+def collect_batch(days: list[date], min_last_hour: int) -> tuple[dict, list]:
+    """Получить агрегаты с историей для проверок и выделить нужный интервал."""
+    start, end = days[0], days[-1]
+    engine = get_engine()
+    try:
+        data = load_data(
+            engine, os.getenv("PRIME_SCHEMA", "prime"), start, end, history_days=HISTORY_DAYS
+        )
+    finally:
+        engine.dispose()
+    return check_batch(days, data, min_last_hour)
+
+
+def check_batch(days: list[date], data: dict, min_last_hour: int) -> tuple[dict, list]:
+    """Сначала проверяем полноту, затем убираем вспомогательные дни."""
+    start = days[0]
+    checks = run_checks(days, data, min_last_hour)
+    data = {
+        source: [row for row in rows if row["day"] >= start] for source, rows in data.items()
+    }
+    log.info("Дневных строк периода по источникам: %s",
+             {source: len(rows) for source, rows in data.items()})
+    for item in checks:
+        if item.check == "event_availability":
+            if item.observed == 0:
+                data["subscription_events"].append({
+                    "day": item.day, "new_subscriptions": 0, "cancellations": 0,
+                })
+            elif item.observed is None:
+                log.warning("%s: наличие данных о событиях подписок не подтверждено", item.day)
+        if item.status == "fail":
+            log.warning("%s %s %s: наблюдаемое значение %s",
+                        item.day, item.source, item.check, item.observed)
+    return data, checks
 
 
 def main() -> int:
@@ -46,22 +82,10 @@ def main() -> int:
     log_file.parent.mkdir(parents=True, exist_ok=True)
     logging.basicConfig(filename=log_file, encoding="utf-8", level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(message)s")
-    stage = "загрузка PostgreSQL"
+    stage = "загрузка PostgreSQL и проверки качества"
     try:
         log.info("Начало подготовки данных за %s — %s UTC", start, end)
-        engine = get_engine()
-        try:
-            data = load_data(engine, os.getenv("PRIME_SCHEMA", "prime"), start, end)
-        finally:
-            engine.dispose()
-        log.info("Дневных строк по источникам: %s",
-                 {source: len(rows) for source, rows in data.items()})
-        stage = "проверки качества"
-        checks = run_checks(days, data, min_last_hour)
-        for item in checks:
-            if item.status == "fail":
-                log.warning("%s %s %s: наблюдаемое значение %s",
-                            item.day, item.source, item.check, item.observed)
+        data, checks = collect_batch(days, min_last_hour)
         stage = "внешний источник ЦБ"
         rates = load_exchange_rates(days)
         data["cbr_usd"] = rates

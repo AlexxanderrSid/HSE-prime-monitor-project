@@ -11,8 +11,7 @@
 ```bash
 git clone https://github.com/AlexxanderrSid/HSE-prime-monitor-project.git
 cd HSE-prime-monitor-project
-# Если в main пока нет команд запуска, перейти в опубликованную ветку проекта
-if [ ! -f src/prime/cli.py ]; then git switch feature/rekvit_monitoring; fi
+
 uv sync --locked
 uv run --locked prime demo
 open data/demo/dashboard.html

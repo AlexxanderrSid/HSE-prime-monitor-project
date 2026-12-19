@@ -6,10 +6,15 @@
 в .gitignore и не уедет никуда.
 """
 
+from __future__ import annotations
+
 import os
+from typing import TYPE_CHECKING
 
 from dotenv import find_dotenv, load_dotenv
-from sqlalchemy import Engine, create_engine
+
+if TYPE_CHECKING:
+    from sqlalchemy import Engine
 
 
 def load_environment() -> None:
@@ -26,11 +31,13 @@ def get_engine() -> Engine:
     load_environment()
 
     dsn = os.environ.get("PRIME_DSN")
-    if not dsn:
+    if not dsn or "ЛОГИН:ПАРОЛЬ" in dsn:
         raise RuntimeError(
             "Не найдена переменная PRIME_DSN. "
             "Скопируйте .env.example в .env и впишите строку, "
             "которую выдал бот курса по команде /db."
         )
 
-    return create_engine(dsn, hide_parameters=True)
+    from sqlalchemy import create_engine
+
+    return create_engine(dsn, hide_parameters=True, connect_args={"connect_timeout": 12})

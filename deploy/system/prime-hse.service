@@ -1,0 +1,24 @@
+[Unit]
+Description=HSE PRIME daily replay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=primehse
+Group=primehse
+WorkingDirectory=/opt/prime-hse/home/prime-monitor
+Environment=HOME=/opt/prime-hse/home OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MPLBACKEND=Agg
+Environment=PRIME_REPLAY_START=2026-04-10 PRIME_REPLAY_END=2026-04-30
+ExecStart=/opt/prime-hse/home/prime-monitor/.venv/bin/prime replay
+TimeoutStartSec=25min
+MemoryHigh=144M
+MemoryMax=180M
+Nice=15
+OOMScoreAdjust=500
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/opt/prime-hse/home/prime-monitor/data /opt/prime-hse/home/prime-monitor/logs
+UMask=0077

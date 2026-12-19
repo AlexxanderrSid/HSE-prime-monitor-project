@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>ПРАЙМ · Мониторинг подписки</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#132841;--muted:#60728a;--line:#dfe6ee;--blue:#245ad8;--green:#008366;--red:#bd4937}
+body{margin:0;color:var(--ink);background:#f4f7fb;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:white;border-bottom:1px solid var(--line)}
+nav,main{max-width:1320px;padding:0 3%;margin:auto}
+nav,.row,.actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+nav,.row{justify-content:space-between}
+nav{padding-block:17px}
+.logo{font-size:19px;font-weight:850;letter-spacing:1px;display:flex;gap:10px;align-items:center}
+.logo svg{width:30px}
+main{padding-block:28px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(23px,3vw,30px);letter-spacing:-.04em}
+h2{font-size:18px;letter-spacing:-.02em}
+small,.hint,nav,.subtitle{font-size:13px;color:var(--muted)}
+.logo,strong{color:var(--ink)}
+.subtitle{margin-top:5px}
+input,select,button{padding:8px 10px;background:white;border:1px solid #d5deeb;border-radius:8px;color:var(--ink);font:inherit;max-width:100%;cursor:pointer}
+input{width:148px}
+label{font-size:13px;color:var(--muted);display:grid;gap:4px}
+.tabs{display:flex;align-self:end;background:#e6ecf5;border-radius:10px;padding:3px}
+.tabs button{background:transparent;color:var(--muted);padding:6px 13px;border:none;font-weight:600}
+.tabs button[aria-pressed=true]{background:white;color:var(--blue);box-shadow:0 1px 3px #122a521e}
+.cards,.pair{display:grid;gap:16px;margin-top:18px}
+.cards{grid-template-columns:repeat(4,1fr)}
+.pair{grid-template-columns:1.18fr 1fr}
+article{min-width:0;background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 2px 6px #0e357404}
+.kpi{font-size:clamp(21px,2.1vw,30px);font-weight:690;letter-spacing:-.035em;margin:8px 0;overflow-wrap:anywhere}
+.positive,.pass{color:var(--green)}
+.negative,.fail{color:var(--red)}
+.not_evaluated{color:#94650e}
+.change{font-size:13px;font-weight:640;margin-right:6px}
+.card:first-child{background:var(--ink);border-color:var(--ink);color:white}
+.card:first-child small{color:#c3d2ee}
+.card:first-child .positive{color:#70edc7}
+.card:first-child .negative{color:#ffac99}
+.chart{margin-top:16px;position:relative;height:246px;display:grid;grid-template:100% / 100%;align-items:center}
+.chart svg{width:100%;height:100%;font:12px system-ui;fill:var(--muted);overflow:visible}
+.tip{position:absolute;background:var(--ink);color:white;pointer-events:none;border-radius:8px;padding:7px 10px;font-size:12px;white-space:pre-line}
+.empty{text-align:center;padding:26px 8px;color:var(--muted)}
+.scroll{max-height:350px;overflow:auto;margin-top:13px}
+details{padding:12px 0;border-top:1px solid var(--line)}
+summary{cursor:pointer;line-height:1.8}
+summary span{font-size:12px;font-weight:600;margin-right:8px}
+details p{white-space:pre-line;padding:8px 12px;color:#425773;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line)}
+th{color:var(--muted);font-weight:550;background:#f4f7fb;position:sticky;top:0}
+th:last-child,td:last-child{text-align:right}
+footer{padding-top:18px}
+.preview{margin-top:16px;background:white;border-radius:12px;padding:12px 18px;border:1px solid var(--line)}
+.preview summary{font-weight:600;color:var(--blue)}
+.preview p{background:#f4f7fb;padding:16px;border-radius:12px;max-width:440px;margin-top:12px}
+@media(max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}.pair{grid-template-columns:1fr}}
+@media(max-width:600px){
+  nav,main{padding-inline:14px}main{padding-block:14px}
+  article{padding:14px}.cards,.pair{gap:9px;margin-top:10px}.actions{gap:8px}
+  .actions label{width:calc(50% - 4px)}input{width:100%}.tabs{width:100%}.tabs button{flex:1}
+  .card{padding:11px}.kpi{font-size:clamp(15px,4.6vw,22px)}small,.card small{font-size:12px}
+  .card small:last-child{display:block}nav{gap:5px;font-size:12px}th,td{font-size:12px;padding:6px 3px}
+}
+</style>
+<header><nav>
+  <div class="logo"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#245ad8"/>
+  <path d="M8 24V9H24V24M16 24V16" stroke="white" fill="none" stroke-width="3.6"/></svg>ПРАЙМ</div>
+  <span id="source"></span>
+</nav></header>
+<main>
+  <div class="row">
+    <div><h1>Мониторинг подписки</h1><p id="asof" class="subtitle"></p></div>
+    <div class="actions">
+      <label>Отчёты с<input id="start" type="date"></label>
+      <label>По включительно<input id="end" type="date"></label>
+      <div class="tabs">
+        <button data-period="daily" aria-pressed="true">День</button>
+        <button data-period="weekly" aria-pressed="false">7 дней</button>
+      </div>
+    </div>
+  </div>
+  <noscript>Для просмотра графиков включите JavaScript в браузере.</noscript>
+  <p id="notice" class="empty" hidden></p>
+  <div id="view" hidden>
+    <div class="cards" id="cards"></div>
+    <div class="pair">
+      <article>
+        <div class="row"><h2>Динамика</h2><select aria-label="Метрика" id="metric"></select></div>
+        <div class="chart" id="plot"></div>
+        <p class="hint" id="dates"></p>
+      </article>
+      <article>
+        <div class="row"><h2>Факторы выручки</h2><strong id="delta"></strong></div>
+        <p id="weeks" class="subtitle"></p>
+        <div class="chart" id="waterfall"></div>
+      </article>
+    </div>
+    <div class="pair">
+      <article>
+        <div class="row"><h2>История аномалий</h2><span id="counts" class="hint"></span></div>
+        <div class="scroll" id="events"></div>
+      </article>
+      <article>
+        <div class="row"><h2>Качество данных</h2><select aria-label="День данных" id="qualityDay"></select></div>
+        <p class="subtitle" id="stats"></p>
+        <div class="scroll" id="checks"></div>
+      </article>
+    </div>
+    <details class="preview">
+      <summary>Текст сводки для Telegram</summary>
+      <p id="summary"></p>
+    </details>
+    <footer class="hint" id="rate"></footer>
+  </div>
+</main>
+<script type="application/json" id="reports">__REPORTS__</script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const reports = JSON.parse($('reports').textContent);
+const names = {
+  revenue:'Выручка', successful_payments:'Успешные платежи', average_payment:'Средний платёж',
+  failed_payment_rate:'Доля неуспешных платежей', new_subscriptions:'Новые подписки',
+  cancellations:'Завершения подписок', active_subscriptions:'Активные подписки'
+};
+const sources = {payments:'Платежи', transactions:'Транзакции', service_usage:'Сессии', subscription_events:'Подписки'};
+const checks = {
+  missing_day:'Строк за день', early_end:'Последний час', historical_volume:'База сравнения',
+  completeness:'Полнота потока', invalid_amounts:'Ошибки в суммах', invalid_statuses:'Ошибки в статусах',
+  orphan_payments:'Без подписки', invalid_intervals:'Ошибки интервалов', event_availability:'Доступность событий'
+};
+const statusNames = {pass:'Норма', fail:'Ошибка', not_evaluated:'Не оценено'};
+let period = 'daily', rows = [];
+const dateText = iso => iso.split('-').reverse().join('.');
+const short = iso => dateText(iso).slice(0,5);
+const dayNumber = iso => Date.parse(iso) / 86400000;
+const number = (v, digits=0) => Number(v).toLocaleString('ru-RU', {maximumFractionDigits:digits});
+const sign = v => v > 0 ? '+' : '';
+function format(v, key) {
+  if (v == null) return 'Нет данных';
+  if (key === 'failed_payment_rate') return number(v,2) + ' %';
+  if (key === 'average_payment' || key === 'revenue') return number(v,2) + ' ₽';
+  return number(v);
+}
+function comparison(row, key) {
+  return row[period].find(item => item.metric === key);
+}
+function cards(latest) {
+  const basis = period === 'daily' ? 'к предыдущему дню' : 'к прошлым 7 дням';
+  $('cards').innerHTML = ['revenue','average_payment','active_subscriptions','cancellations'].map(key => {
+    const {current,relative_change_pct: change} = comparison(latest,key);
+    let tone = '';
+    if (change) tone = (key === 'cancellations' ? -change : change) > 0 ? 'positive' : 'negative';
+    const delta = change == null ? 'Нет сравнения' : sign(change) + number(change,2) + ' %';
+    return `<article class="card"><small>${names[key]}</small><div class="kpi">${format(current,key)}</div>
+      <span class="change ${tone}">${delta}</span><small>${change == null ? '' : basis}</small></article>`;
+  }).join('');
+}
+
+// На оси X стоят календарные дни. Не соединяем точки через пропуски.
+function trend() {
+  const box = $('plot'), key = $('metric').value, width = box.clientWidth;
+  box.onpointermove = box.onpointerleave = null;
+  const points = rows.map(r => ({day:r.day, value:comparison(r,key).current}));
+  const values = points.map(p => p.value).filter(Number.isFinite);
+  const first = dayNumber(points[0].day), span = dayNumber(points.at(-1).day)-first;
+  const unit = key==='failed_payment_rate' ? ', %' : ['revenue','average_payment'].includes(key) ? ', ₽' : '';
+  const scope = period === 'daily' ? 'День' : 'Скользящие 7 дней';
+  $('dates').textContent = `${names[key]}${unit} · ${scope} · Дней с данными ${values.length} из ${span+1}`;
+  if (!values.length) {
+    box.innerHTML = '<div class="empty">В выбранном периоде нет достоверных значений</div>';
+    return;
+  }
+  const low = Math.min(...values), high = Math.max(...values);
+  const margin = (high-low)*0.1 || high*0.05 || 1;
+  const bottom = Math.max(0,low-margin), top = high+margin;
+  const scale = top >= 1e6 ? 1e6 : top >= 1e4 ? 1e3 : 1;
+  const suffix = scale === 1e6 ? ' млн' : scale === 1e3 ? ' тыс.' : '';
+  const left = 85, right = width-24;
+  const x = day => span ? left+(right-left)*(dayNumber(day)-first)/span : (left+right)/2;
+  const y = v => 208-188*(v-bottom)/(top-bottom);
+  let svg = `<defs><linearGradient id="wash" x1="0" x2="0" y1="0" y2="1">
+    <stop stop-color="#3876fa" stop-opacity=".2"/><stop offset="1" stop-color="#3876fa" stop-opacity=".01"/>
+    </linearGradient></defs>`;
+  const precision = Math.max(0, Math.min(7, Math.ceil(Math.log10(scale*4/(top-bottom)))+1));
+  for (let i=0; i<=4; i++) {
+    const v = bottom+(top-bottom)*i/4;
+    svg += `<path d="M${left} ${y(v)}H${right}" stroke="#e4ebf3"/>
+      <text x="${left-9}" y="${y(v)+4}" text-anchor="end">${number(v/scale,precision)+suffix}</text>`;
+  }
+  let segment = [], startX, marks = '';
+  for (const [i,p] of points.entries()) {
+    if (p.value == null) continue;
+    const px=x(p.day), py=y(p.value);
+    if (!segment.length) startX = px;
+    segment.push(`${px},${py}`);
+    const next=points[i+1];
+    if (next?.value == null || dayNumber(next.day)-dayNumber(p.day)!==1) {
+      svg += `<polygon points="${startX},208 ${segment.join(' ')} ${px},208" fill="url(#wash)"/>
+        <polyline points="${segment.join(' ')}" fill="none" stroke="#245ad8" stroke-width="2.5" stroke-linejoin="round"/>`;
+      segment=[];
+    }
+    const radius = i === points.length-1 ? 5 : points.length > 50 ? 1.5 : 3.5;
+    marks += `<circle cx="${px}" cy="${py}" r="${radius}" fill="#245ad8" stroke="white"/>`;
+  }
+  const intervals = Math.min(span, Math.max(1,Math.floor((right-left)/75)));
+  for (let i=0;i<=intervals;i++) {
+    const day = new Date((first + Math.round(span*i/(intervals||1))) * 86400000).toISOString().slice(0,10);
+    svg += `<text x="${x(day)}" y="233" text-anchor="middle">${short(day)}</text>`;
+  }
+  box.innerHTML = `<svg>${svg}${marks}<path id="cursor" stroke="#7194dd" stroke-dasharray="4 4"/></svg><div class="tip" hidden></div>`;
+  const tip = box.querySelector('.tip');
+  box.onpointermove = event => {
+    const pos = event.clientX-box.getBoundingClientRect().left;
+    const p = points.reduce((a,b) => Math.abs(x(a.day)-pos) < Math.abs(x(b.day)-pos) ? a : b);
+    $('cursor').setAttribute('d',`M${x(p.day)} 15V208`);
+    tip.textContent = dateText(p.day)+'\n'+format(p.value,key);
+    tip.hidden=false;
+    tip.style.left = Math.max(0,Math.min(width-tip.offsetWidth,x(p.day)+8))+'px';
+    tip.style.top = p.value != null && y(p.value)<100 ? '145px' : '18px';
+  };
+  box.onpointerleave = () => {tip.hidden=true; $('cursor').removeAttribute('d')};
+}
+
+// Каскад изменения: от нуля к эффекту количества, затем к общему изменению.
+function waterfall(f) {
+  const box=$('waterfall'), width=box.clientWidth;
+  $('weeks').textContent = `${short(f.previous_start)}–${short(f.previous_end)} → ${short(f.current_start)}–${short(f.current_end)}`;
+  $('delta').textContent = '';
+  if (f.status !== 'ok') {
+    box.textContent = f.reason || 'Факторный анализ недоступен';
+    return;
+  }
+  const total=f.total_change, volume=f.quantity_effect;
+  $('weeks').textContent += `  ·  ${number(f.previous_revenue)} → ${number(f.current_revenue)} ₽`;
+  $('delta').textContent = sign(total)+number(total,2)+' ₽';
+  const low=Math.min(0,volume,total), high=Math.max(0,volume,total);
+  const y = v => high === low ? 110 : 30+155*(high-v)/(high-low);
+  const cell = width/3, bar=cell*.58;
+  let svg = `<path d="M0 ${y(0)}H${width}" stroke="#a9bbce"/>`;
+  const bars = [
+    ['Число оплат',0,volume,volume], ['Средний чек',volume,total,f.price_effect], ['Изменение',0,total,total]
+  ];
+  bars.forEach(([name,from,to,value],i) => {
+    const x = cell*(i+.5), color = i===2 ? '#245ad8' : value<0 ? '#df6751' : '#0a9a7e';
+    const label = sign(value)+number(value,2);
+    const size = Math.min(14,(cell-3)/label.length*1.6);
+    svg += `<rect x="${x-bar/2}" y="${Math.min(y(from),y(to))}" width="${bar}"
+        height="${Math.abs(y(from)-y(to))}" fill="${color}" rx="3"/>
+      <text x="${x}" y="${y(to)+(value<0?17:-9)}" text-anchor="middle" fill="#132841" font-size="${size}" font-weight="650">${label}</text>
+      <text x="${x}" y="233" text-anchor="middle">${name}</text>`;
+    if (i<2) svg += `<path d="M${x+bar/2} ${y(to)}h${cell-bar}" stroke="#849bb6" stroke-dasharray="4 3"/>`;
+  });
+  box.innerHTML = `<svg role="img" aria-label="Вклад факторов в рублях">${svg}</svg>`;
+}
+function showHistory() {
+  const feed=$('events');
+  feed.replaceChildren();
+  let opened=0, ongoing=0;
+  for (const r of rows.slice().reverse()) for (const a of r.alerts) {
+    const item=document.createElement('details'), summary=document.createElement('summary');
+    const title=document.createElement('span'), body=document.createElement('p');
+    if (a.event==='opened') opened++; else ongoing++;
+    title.className = a.category==='business' ? 'negative':'not_evaluated';
+    title.textContent = dateText(r.day)+' · '+(a.event==='opened'?'Новая':'Продолжается');
+    const source=sources[a.key?.split(':')[1]];
+    summary.append(title,source ? 'Качество данных · '+source : a.message.split('\n')[0]);
+    body.textContent=a.message;
+    item.append(summary,body);
+    feed.append(item);
+  }
+  $('counts').textContent = `Новых — ${opened} · Продолжений — ${ongoing}`;
+  if (!feed.children.length) feed.innerHTML='<div class="empty">В выбранных отчётах нет зарегистрированных аномалий</div>';
+}
+function quality() {
+  const items = rows.find(r => r.day===$('qualityDay').value).checks;
+  const count = status => items.filter(c=>c.status===status).length;
+  $('stats').textContent = `Пройдено ${count('pass')} из ${items.length} · Ошибок ${count('fail')} · Без оценки ${count('not_evaluated')}`;
+  $('checks').innerHTML = '<table><thead><tr><th>Источник</th><th>Проверка</th><th>Статус</th><th>Факт</th></tr></thead><tbody></tbody></table>';
+  const table=$('checks').querySelector('tbody');
+  for (const c of items.slice().sort((a,b)=>a.status.localeCompare(b.status))) {
+    const tr=table.insertRow();
+    tr.insertCell().textContent=sources[c.source] || c.source;
+    tr.insertCell().textContent=checks[c.check] || c.check;
+    const status = tr.insertCell();
+    status.className=c.status;
+    status.textContent=statusNames[c.status] || c.status;
+    tr.insertCell().textContent=c.observed==null?'—':number(c.observed);
+  }
+}
+function draw() {
+  rows = reports.filter(r => (!$('start').value || r.report_date >= $('start').value)
+    && (!$('end').value || r.report_date <= $('end').value));
+  $('view').hidden=!rows.length;
+  $('notice').hidden=!!rows.length;
+  $('asof').textContent='';
+  if (!rows.length) {
+    $('notice').textContent='Нет сохранённых отчётов за выбранный период';
+    return;
+  }
+  const latest = rows.at(-1);
+  const day = new Date((dayNumber(latest.day)-6)*86400000).toISOString().slice(0,10);
+  const scope = period === 'weekly' ? short(day)+'–' : '';
+  $('asof').textContent=`Отчёт на ${dateText(latest.report_date)} · Данные за ${scope}${dateText(latest.day)} UTC`;
+  $('qualityDay').replaceChildren(...rows.slice().reverse().map(r => new Option(dateText(r.day), r.day)));
+  $('summary').textContent=latest.summary;
+  const rate=latest.rate;
+  $('rate').textContent=rate?.status==='ok'
+    ? `Банк России · Курс на ${dateText(rate.effective_date)} · 1 USD = ${number(Number(rate.rub_per_usd),4)} ₽`
+    : 'Внешние данные Банка России недоступны';
+  cards(latest);
+  trend();
+  waterfall(latest.factors);
+  quality();
+  showHistory();
+}
+$('source').textContent = reports.some(r=>r.demo) ? 'Учебный пример · Синтетические данные' : 'Локальные данные · UTC';
+for (const [key,label] of Object.entries(names)) $('metric').add(new Option(label,key));
+if (reports.length) {
+  for (const input of document.querySelectorAll('input')) {
+    input.min=reports[0].report_date;
+    input.max=reports.at(-1).report_date;
+    input.value=input.id==='start'?input.min:('__SELECTED__'||input.max);
+    input.onchange=draw;
+  }
+}
+for (const button of document.querySelectorAll('button')) button.onclick=()=>{
+  period=button.dataset.period;
+  for (const b of document.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b===button));
+  draw();
+};
+$('metric').onchange=trend;
+$('qualityDay').onchange=quality;
+window.onresize=()=>{if(rows.length){trend();waterfall(rows.at(-1).factors)}};
+draw();
+</script>
+</html>

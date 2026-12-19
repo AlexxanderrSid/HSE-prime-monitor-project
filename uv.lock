@@ -1605,8 +1605,6 @@ name = "prime-monitor"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
-    { name = "ipykernel" },
-    { name = "jupyterlab" },
     { name = "matplotlib" },
     { name = "pandas" },
     { name = "psycopg", extra = ["binary"] },
@@ -1618,11 +1616,13 @@ dependencies = [
 dev = [
     { name = "nbstripout" },
 ]
+notebooks = [
+    { name = "ipykernel" },
+    { name = "jupyterlab" },
+]
 
 [package.metadata]
 requires-dist = [
-    { name = "ipykernel", specifier = ">=7.0" },
-    { name = "jupyterlab", specifier = ">=4.4" },
     { name = "matplotlib", specifier = ">=3.10" },
     { name = "pandas", specifier = ">=3.0" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2" },
@@ -1632,6 +1632,10 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [{ name = "nbstripout", specifier = ">=0.8" }]
+notebooks = [
+    { name = "ipykernel", specifier = ">=7.0" },
+    { name = "jupyterlab", specifier = ">=4.4" },
+]
 
 [[package]]
 name = "prometheus-client"
